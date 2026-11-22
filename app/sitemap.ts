@@ -22,7 +22,7 @@ const STATIC_UPDATED: Record<string, string> = {
   calc: "2026-10-13",
   compare: "2026-10-13",
   interior: "2026-10-13",
-  redevelopment: "2026-10-08",
+  redevelopment: "2026-11-21",
 };
 const kst = (ymd: string) => new Date(`${ymd}T00:00:00+09:00`);
 
