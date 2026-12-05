@@ -468,6 +468,13 @@ export default function Dashboard({
             <span className="brand-name">{SITE_NAME}</span>
           </Link>
           <h1 className="brand-tagline">
+            {/* 검색엔진이 "부울아파트 = 이 사이트"로 알아보도록 대표 제목에 사이트 이름을 넣습니다.
+                화면에는 바로 옆 로고 글자와 겹치므로 화면 낭독기용으로만 읽힙니다. */}
+            <span
+              style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}
+            >
+              {SITE_NAME} —{" "}
+            </span>
             부산 · 울산 아파트 <span className="accent">실거래가</span> 포털
           </h1>
           <span className="live-badge">매일 갱신</span>

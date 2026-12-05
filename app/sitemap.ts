@@ -6,7 +6,7 @@ import { CALC_PAGES } from "@/lib/calcPages";
 import { SITE_URL } from "@/lib/site";
 import { REGIONS } from "@/lib/regions";
 import { listAllComplexesForSitemap, listDongs, complexHref, dongHref } from "@/lib/complex";
-import { THIN_COMPLEX_MIN, THIN_DONG_MIN_COMPLEXES } from "@/lib/thin";
+import { THIN_DONG_MIN_COMPLEXES } from "@/lib/thin";
 import { getLatestBriefDate } from "@/lib/daily";
 
 /**
@@ -24,6 +24,7 @@ const STATIC_UPDATED: Record<string, string> = {
   interior: "2026-10-13",
   redevelopment: "2026-11-21",
 };
+const SITEMAP_COMPLEX_MIN = 20;
 const kst = (ymd: string) => new Date(`${ymd}T00:00:00+09:00`);
 
 // 단지 수가 많아 매 요청마다 DB를 훑지 않도록 하루에 한 번만 다시 만듭니다.
@@ -104,12 +105,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.7,
   }));
 
-  // 단지별 페이지 — 거래가 5건 이상인 단지만 올립니다 (단지 페이지의 noindex 기준과 같습니다).
+  // 단지별 페이지 — (원래 5건 이상, 지금은 SITEMAP_COMPLEX_MIN건 이상)
   // (거래 1~2건짜리 단지까지 넣으면 내용이 얇은 페이지를 무더기로 제출하는 셈이라 오히려 손해입니다.
   //  목록 페이지에는 전부 링크가 있으니 검색엔진이 알아서 찾아갑니다.)
   let complexPages: MetadataRoute.Sitemap = [];
   try {
-    const rows = await listAllComplexesForSitemap(THIN_COMPLEX_MIN);
+    // 사이트맵에는 3년 거래가 SITEMAP_COMPLEX_MIN건 이상인 단지만 넣습니다(2026-12 조정).
+    // 색인이 170개뿐인 새 사이트라, 수천 개를 한꺼번에 내밀기보다 거래 많은(검색도 많은) 단지부터 읽히게 합니다.
+    // 그보다 적은 단지(5건 이상)는 사이트맵에서만 빠질 뿐 색인 대상 그대로이고, 목록 링크로 찾아갑니다.
+    const rows = await listAllComplexesForSitemap(SITEMAP_COMPLEX_MIN);
     complexPages = rows.map((c) => ({
       url: `${SITE_URL}${complexHref(c.regionCode, c.complex)}`,
       lastModified: c.lastDealDate ? new Date(c.lastDealDate) : now,
