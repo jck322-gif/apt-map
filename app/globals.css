@@ -428,12 +428,13 @@ svg.map { display: block; width: 100%; height: auto; }
 .node.selected circle { stroke: var(--ink); stroke-width: 2.5; }
 .node-label { font-family: "Noto Sans KR", sans-serif; font-size: 11px; fill: var(--ink-soft); }
 .legend {
-  display: flex; gap: 14px; align-items: center; padding: 10px 14px; margin-top: 12px;
+  display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 10px 14px; margin-top: 12px;
   background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
   font-size: 12.5px; color: var(--muted); font-family: "IBM Plex Mono", ui-monospace, monospace;
 }
 .legend .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; }
 .legend span { white-space: nowrap; }
+/* 휴대폰에서 범례가 화면 밖으로 밀려 가로 스크롤이 생기던 것 — 줄바꿈 허용 */
 
 /* 섹션 제목 밑에 붙는 한 줄 설명 (지도의 숫자가 무슨 값인지 알려줄 때 등) */
 .section-note {
