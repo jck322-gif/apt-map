@@ -212,11 +212,13 @@ export type CafePost = { kind: "list" | "highlight"; subject: string; html: stri
 export function buildListPost(brief: DailyBrief, records: RecordHigh[]): CafePost {
   const dateLabel = koDate(brief.date);
   const picks = rankPicks(brief, records);
-  const names = picks.slice(0, 2).map((x) => aptLabel(x.complex));
   const total = brief.deals.length;
   const busanN = brief.deals.filter((d) => d.group === "부산").length;
   const ulsanN = total - busanN;
-  const subject = `부산·울산 아파트 매매 시세, ${names.join("·")} 외 실거래가 ${total}건 (${dateLabel})`;
+  // 제목: 날짜 + 건수 + 신고가 건수 + 단지·금액 나열
+  //  예) [12월 18일] 부산·울산 실거래 258건·신고가 12건 - 남천자이 15.2억 신고가, 레이카운티 11.75억, …
+  const head = `[${dateLabel}] 부산·울산 실거래 ${total}건${records.length ? `·신고가 ${records.length}건` : ""} - `;
+  const subject = packTitle(head, titleOrder([], picks), "", 95, ", ", "신고가");
 
   const parts: string[] = [
     p(`<b>${dateLabel}</b> 국토교통부에 새로 신고된 부산·울산 아파트 매매 <b>${total}건</b>(부산 ${busanN}건 · 울산 ${ulsanN}건) 전체입니다.${records.length ? ` 이 중 신고가는 <b style='color:${C.red};'>${records.length}건</b>입니다.` : ""}`),
@@ -269,9 +271,45 @@ function topN<T extends { regionCode: string; complex: string }>(arr: T[], n: nu
   return out;
 }
 
+/**
+ * 제목에 단지를 여러 개 이어 붙입니다 — 카페에서 조회수가 높은 실거래 글들의 공통점이
+ * "단지명 + 짧은 금액(12.15억)"을 여러 개 나열하고, 신고가 단지 뒤에 "신고가~!!"를 붙이는 형태였습니다.
+ * (예: "부산더샵센텀포레 신고가~!! 레이카운티2단지 12.15억 동래아이파크 8.65억 …" 조회수 600~900대)
+ * 숫자만 나열하고 전망·평가하는 말("급등", "폭락", "역대급")은 쓰지 않습니다.
+ */
+function packTitle(head: string, items: Pick[], tail: string, max: number, joiner: string, recordMark: string): string {
+  let body = "";
+  for (const x of items) {
+    const token = `${aptLabel(x.complex)} ${eok(x.priceManwon)}${x.record ? ` ${recordMark}` : ""}`;
+    const next = body ? `${body}${joiner}${token}` : token;
+    if ((head + next + tail).length > max) break;
+    body = next;
+  }
+  return `${head}${body}${tail}`;
+}
+
+/** 제목에 넣을 단지 순서: 오늘 글 주인공들 → 신고가 → 나머지 인기·고가 단지 (직거래 제외) */
+function titleOrder(first: Pick[], picks: Pick[]): Pick[] {
+  const seen = new Set<string>();
+  const out: Pick[] = [];
+  const add = (x: Pick) => {
+    const k = `${x.regionCode}|${x.complex}`;
+    if (seen.has(k) || x.isDirect) return;
+    seen.add(k);
+    out.push(x);
+  };
+  first.forEach(add);
+  picks.filter((x) => x.record).forEach(add);
+  picks.forEach(add);
+  return out;
+}
+
 /** 단지 하나에 대한 해설 문단 + 카드 이미지 자료 */
-async function commentary(x: Pick): Promise<{ text: string; card: CardPayload | null }> {
+type Facts = { prevDiff: number | null; highPct: number | null };
+
+async function commentary(x: Pick): Promise<{ text: string; card: CardPayload | null; facts: Facts }> {
   const sentences: string[] = [];
+  const facts: Facts = { prevDiff: null, highPct: null };
   const loc = `${x.group} ${x.regionName} ${x.dong}`;
   sentences.push(
     `<b>${link(x.regionCode, x.complex, 16)}</b>(${esc(loc)}) 전용 ${Math.floor(x.areaM2)}㎡ ${x.floor}층이 <b>${fmtManwon(x.priceManwon)}</b>에 거래됐습니다(${mdKo(x.dealDate)} 계약).`
@@ -290,11 +328,13 @@ async function commentary(x: Pick): Promise<{ text: string; card: CardPayload | 
     const prev = history.find((t) => t.ymd <= ymd && !(t.ymd === ymd && t.priceManwon === x.priceManwon && t.floor === x.floor));
     if (prev) {
       const diff = x.priceManwon - prev.priceManwon;
+      facts.prevDiff = diff;
       const dir = diff > 0 ? `${fmtManwon(diff)} 올랐습니다` : diff < 0 ? `${fmtManwon(-diff)} 내렸습니다` : "같은 값입니다";
       sentences.push(`직전 거래(${prev.dateLabel}, ${prev.floor}층 ${fmtManwon(prev.priceManwon)})보다 ${dir}.`);
     }
     const high = history.length ? history.reduce((m, c) => (c.priceManwon > m.priceManwon ? c : m)) : null;
     if (!x.record && high && high.priceManwon > x.priceManwon) {
+      facts.highPct = Math.round((x.priceManwon / high.priceManwon) * 100);
       sentences.push(`최근 3년 최고가 ${fmtManwon(high.priceManwon)}(${high.dateLabel})의 ${Math.round((x.priceManwon / high.priceManwon) * 100)}% 수준입니다.`);
     }
     const j = trend.stats.latestJeonse;
@@ -305,7 +345,7 @@ async function commentary(x: Pick): Promise<{ text: string; card: CardPayload | 
   } catch (e) {
     console.error("[cafe] 단지 자료 조회 실패", x.complex, e);
   }
-  return { text: p(sentences.join(" ")), card };
+  return { text: p(sentences.join(" ")), card, facts };
 }
 
 export async function buildHighlightPost(brief: DailyBrief, records: RecordHigh[]): Promise<CafePost> {
@@ -325,18 +365,6 @@ export async function buildHighlightPost(brief: DailyBrief, records: RecordHigh[
     if (popularity(x.complex) > 0 && inTables.has(`${x.regionCode}|${x.complex}`) && !x.isDirect) featured.push(x);
   }
 
-  // 제목: "해운대 더샵센텀파크1차 국평 11억1,500 실거래" (+ 두 번째 단지)
-  const tag = (x: Pick) => (x.record ? "신고가" : "실거래");
-  let subject = `${regionShort(hero)} ${headline(hero)} ${tag(hero)}`;
-  const second = featured[1];
-  if (second) {
-    const s2 =
-      tag(hero) === tag(second)
-        ? `${regionShort(hero)} ${headline(hero)}, ${second.group === "울산" ? "울산 " : ""}${headline(second)} ${tag(second)}`
-        : `${subject}, ${second.group === "울산" ? "울산 " : ""}${headline(second)} ${tag(second)}`;
-    if (s2.length <= 55) subject = s2;
-  }
-
   const total = brief.deals.length;
   const busanN = brief.deals.filter((d) => d.group === "부산").length;
   const parts: string[] = [
@@ -345,8 +373,10 @@ export async function buildHighlightPost(brief: DailyBrief, records: RecordHigh[
   ];
 
   const cards: CafePost["cards"] = [];
+  const factsOf = new Map<Pick, Facts>();
   for (const f of featured) {
     const c = await commentary(f);
+    factsOf.set(f, c.facts);
     parts.push(`<p><br></p>`, c.text);
     if (c.card) cards.push({ label: aptLabel(f.complex), payload: c.card });
   }
@@ -366,5 +396,7 @@ export async function buildHighlightPost(brief: DailyBrief, records: RecordHigh[
   parts.push(h("구·군별 신고 건수"), p(`부산: ${esc(counts("부산"))}`), p(`울산: ${esc(counts("울산"))}`));
   parts.push(`<p><br></p>`, `<p style='font-size:13px;color:${C.muted};'>${esc(DISCLAIMER)}</p>`, p(TAGS));
 
+  // 예) 남천자이 15.2억 신고가~!! 레이카운티 11.75억 더샵센텀파크1차 11.15억 … | 부산·울산 실거래가
+  const subject = packTitle("", titleOrder(featured, picks), " | 부산·울산 실거래가", 95, " ", "신고가~!!");
   return { kind: "highlight", subject, html: parts.join(""), cards };
 }
