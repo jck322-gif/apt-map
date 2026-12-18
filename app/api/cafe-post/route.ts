@@ -7,6 +7,9 @@ import { postCafeArticle, cafeTarget, cafeSafeHtml, type CafeImage } from "@/lib
 import { dealCardPng } from "@/lib/dealCardOg";
 
 export const dynamic = "force-dynamic";
+// DB 조회(Supabase도 내부적으로 fetch)를 Next가 캐시하지 않게 — 안 그러면 예전 결과(빈 토큰 등)가 계속 나옵니다.
+export const fetchCache = "force-no-store";
+export const revalidate = 0;
 export const maxDuration = 60;
 
 /**

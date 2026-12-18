@@ -3,6 +3,9 @@ import { cookies } from "next/headers";
 import { exchangeCode, CAFE_STATE_COOKIE } from "@/lib/naverCafe";
 
 export const dynamic = "force-dynamic";
+// DB 조회(Supabase도 내부적으로 fetch)를 Next가 캐시하지 않게 — 안 그러면 예전 결과(빈 토큰 등)가 계속 나옵니다.
+export const fetchCache = "force-no-store";
+export const revalidate = 0;
 
 function page(title: string, body: string, status = 200) {
   return new NextResponse(
