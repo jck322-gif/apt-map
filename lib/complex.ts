@@ -615,6 +615,19 @@ export type DongSummary = {
   topSales84: DongDeal[];
   /** 최근 1년 이 동의 매매 신고 건수 */
   saleCount12m: number;
+  /** 최근 1년 단지별 전용 3.3㎡당 매매가(중간값) 순위 — 매매 2건 이상인 단지만 */
+  priceRank: DongPriceRank[];
+};
+
+export type DongPriceRank = {
+  complex: string;
+  /** 전용면적 3.3㎡당 매매가 중간값 (만원) */
+  perPyeongManwon: number;
+  /** 최근 1년 매매 건수 */
+  count: number;
+  /** 국평(83~86㎡) 최근 매매가 (만원). 없으면 null */
+  latest84Manwon: number | null;
+  buildYear: number | null;
 };
 
 type RawDeal = {
@@ -665,7 +678,7 @@ export async function getDongSummary(regionCode: string, dong: string): Promise<
   from.setFullYear(from.getFullYear() - 1);
   const fromStr = `${from.getFullYear()}-${String(from.getMonth() + 1).padStart(2, "0")}-01`;
 
-  const [complexes, dealsRes, countRes] = await Promise.all([
+  const [complexes, dealsRes, countRes, allRes] = await Promise.all([
     listComplexes(regionCode),
     db
       .from("deals")
@@ -686,6 +699,17 @@ export async function getDongSummary(regionCode: string, dong: string): Promise<
       .eq("deal_type", "sale")
       .is("cancel_date", null)
       .gte("deal_date", fromStr),
+    // 단지별 평당가 순위용 — 최근 1년 매매 전부(가격순 600건 제한 없이). 동 하나라 많아야 수천 건입니다.
+    db
+      .from("deals")
+      .select("complex, area_m2, price_manwon, deal_date")
+      .eq("region_code", regionCode)
+      .eq("dong", dong)
+      .eq("deal_type", "sale")
+      .is("cancel_date", null)
+      .gte("deal_date", fromStr)
+      .order("deal_date", { ascending: false })
+      .limit(5000),
   ]);
   // 조회 오류를 "거래 없음"으로 보여주지 않고 그대로 던집니다 (페이지가 500 → 마지막 정상 화면 유지).
   if (dealsRes.error) throw new ComplexError(`동 거래 조회 실패: ${dealsRes.error.message}`, 500);
@@ -705,11 +729,41 @@ export async function getDongSummary(regionCode: string, dong: string): Promise<
     10
   );
 
+  // 단지별 전용 3.3㎡당 가격(중간값) — 평형이 섞여도 단지끼리 비교할 수 있는 숫자입니다.
+  const byComplex = new Map<string, { per: number[]; latest84: number | null }>();
+  for (const r of (allRes.data ?? []) as { complex: string; area_m2: number | string; price_manwon: number | null }[]) {
+    const a = Number(r.area_m2);
+    if (!r.price_manwon || !a) continue;
+    const e = byComplex.get(r.complex) ?? { per: [], latest84: null };
+    e.per.push((r.price_manwon / a) * 3.305785);
+    // 최신순으로 받았으니 처음 만난 국평 거래가 가장 최근 거래입니다.
+    if (e.latest84 === null && a >= 83 && a <= 86) e.latest84 = r.price_manwon;
+    byComplex.set(r.complex, e);
+  }
+  const median = (xs: number[]) => {
+    const v = [...xs].sort((x, y) => x - y);
+    const m = Math.floor(v.length / 2);
+    return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+  };
+  const yearOf = new Map(mine.map((c) => [c.complex, c.buildYear ?? null]));
+  const priceRank: DongPriceRank[] = [...byComplex.entries()]
+    .filter(([, e]) => e.per.length >= 2)
+    .map(([complex, e]) => ({
+      complex,
+      perPyeongManwon: Math.round(median(e.per)),
+      count: e.per.length,
+      latest84Manwon: e.latest84,
+      buildYear: yearOf.get(complex) ?? null,
+    }))
+    .sort((a, b) => b.perPyeongManwon - a.perPyeongManwon)
+    .slice(0, 20);
+
   return {
     regionCode,
     regionName: region.name,
     group: region.group,
     dong,
+    priceRank,
     complexes: mine.sort((a, b) => a.complex.localeCompare(b.complex, "ko")),
     topSales,
     topSales84,

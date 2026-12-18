@@ -14,6 +14,14 @@
     {
       "path": "/api/notify",
       "schedule": "30 21 * * *"
+    },
+    {
+      "path": "/api/cafe-post?kind=list",
+      "schedule": "40 21 * * *"
+    },
+    {
+      "path": "/api/cafe-post?kind=highlight",
+      "schedule": "50 21 * * *"
     }
   ]
 }

@@ -1,0 +1,370 @@
+import type { DailyBrief, DailyDeal, RecordHigh, Group } from "@/lib/daily";
+import { koDate } from "@/lib/daily";
+import { complexHref, loadComplexTrend } from "@/lib/complex";
+import { trackedUrl } from "@/lib/shareSet";
+import { aptLabel, fmtManwon } from "@/lib/format";
+import { buildCardPayload } from "@/lib/cardPayload";
+import type { CardPayload } from "@/lib/dealCard";
+
+/**
+ * 매일 아침 카페(실전 분양권투자 지원센터 · 통합 자유게시판)에 자동으로 올리는 글 두 편.
+ *
+ *  ① 전체 목록 글  "부산·울산 아파트 매매 시세, A·B 외 실거래가 N건 (M월 D일)"
+ *     — 그날 신고된 매매 전체를 구·군별로, 단지 이름마다 단지 페이지 링크
+ *  ② 하이라이트 글 "해운대 더샵센텀파크1차 국평 11억1,500 실거래"
+ *     — 인기 단지 카드 이미지 + 해설 + 신고가·매매가 TOP10 표
+ *
+ * 운영자 규칙
+ *  - 카페 글에는 사이트 주소를 글자로 적지 않습니다. 링크는 단지 이름 뒤에만 겁니다.
+ *  - 매일 반복되는 글이라 전망·평가·논쟁거리는 쓰지 않습니다. 숫자(가격·직전 거래·최고가·전세)만 사실대로 적습니다.
+ *    ("급등", "폭락", "거품", "사야 한다" 같은 말을 넣지 마세요.)
+ */
+
+// ── 인기 단지 ───────────────────────────────────────────────
+/**
+ * 카페 조회수로 본 인기 단지 (2026년 9~12월 운영자 글 약 100편 기준).
+ * 단지 이름(띄어쓰기 없앤 것)에 아래 이름이 들어 있으면 그 점수를 씁니다. 숫자가 클수록 조회수가 높았던 단지.
+ * 새 단지가 꾸준히 잘 나오면 여기에 더하면 됩니다.
+ */
+const POPULAR: [string, number][] = [
+  ["센텀이편한세상", 10],
+  ["경남마리나", 9],
+  ["더샵센텀파크1차", 9],
+  ["레이카운티", 9],
+  ["동부올림픽타운", 8],
+  ["남천자이", 8],
+  ["쌍용예가디오션", 7],
+  ["사직롯데캐슬더클래식", 7],
+  ["삼익비치", 7],
+  ["오션테라스", 6],
+  ["해운대자이2차", 6],
+  ["마린시티자이", 6],
+  ["더샵남천프레스티지", 6],
+  ["해운대자이", 5],
+  ["더샵센텀파크2차", 5],
+  ["대우트럼프월드센텀", 5],
+  ["래미안포레스티지", 5],
+  ["대우트럼프월드마린", 4],
+  ["동래래미안아이파크", 4],
+  ["롯데캐슬스타", 4],
+  ["더비치푸르지오써밋", 4],
+  ["코오롱하늘채골든비치", 4],
+  ["광안자이", 4],
+  ["더블유", 4],
+  ["대연롯데캐슬", 4],
+  ["대연힐스테이트푸르지오", 4],
+  ["하이츠자이", 4],
+  ["센텀리슈빌", 4],
+  ["엘시티", 4],
+  ["대우마리나", 4],
+  ["롯데캐슬마린", 3],
+  ["더샵센텀포레", 3],
+  ["사직롯데캐슬", 3],
+  ["문수로2차아이파크", 2],
+  ["문수로2차IPARK", 2],
+  ["번영로센트리지", 2],
+  ["힐스테이트수암", 2],
+];
+
+const norm = (s: string) => s.normalize("NFC").replace(/\s+/g, "");
+
+export function popularity(complex: string): number {
+  const n = norm(complex);
+  let best = 0;
+  for (const [k, v] of POPULAR) if (n.includes(k) && v > best) best = v;
+  return best;
+}
+
+const isGukpyeong = (a: number) => a >= 83.5 && a <= 85.5;
+
+type Pick = {
+  regionCode: string;
+  regionName: string;
+  group: Group;
+  dong: string;
+  complex: string;
+  areaM2: number;
+  floor: number;
+  dealDate: string;
+  priceManwon: number;
+  isDirect: boolean;
+  record: RecordHigh | null;
+  score: number;
+};
+
+/** 오늘 글의 주인공을 고르는 점수: 인기 단지 > 신고가 > 국평 > 가격 */
+function score(d: DailyDeal, record: RecordHigh | null): number {
+  let s = popularity(d.complex) * 1.5;
+  if (record) s += 6;
+  if (isGukpyeong(d.areaM2)) s += 3;
+  else if (d.areaM2 >= 58 && d.areaM2 <= 61) s += 1;
+  s += Math.min(d.priceManwon / 100000, 3); // 10억마다 +1, 최대 +3
+  if (d.group === "부산") s += 1;
+  if (d.isDirect) s -= 6; // 직거래는 시세로 보기 어려워 주인공에서 뺍니다
+  return s;
+}
+
+const recKey = (code: string, complex: string, area: number, floor: number, price: number) => `${code}|${complex}|${area}|${floor}|${price}`;
+
+/** 단지마다 점수가 가장 높은 거래 한 건씩, 점수 순 */
+export function rankPicks(brief: DailyBrief, records: RecordHigh[]): Pick[] {
+  const recMap = new Map(records.map((r) => [recKey(r.regionCode, r.complex, r.areaM2, r.floor, r.priceManwon), r]));
+  const best = new Map<string, Pick>();
+  for (const d of brief.deals) {
+    const record = recMap.get(recKey(d.regionCode, d.complex, d.areaM2, d.floor, d.priceManwon)) ?? null;
+    const p: Pick = { ...d, record, score: score(d, record) };
+    const k = `${d.regionCode}|${d.complex}`;
+    const cur = best.get(k);
+    if (!cur || p.score > cur.score) best.set(k, p);
+  }
+  return Array.from(best.values()).sort((a, b) => b.score - a.score);
+}
+
+// ── 표기 도우미 ─────────────────────────────────────────────
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+const mdKo = (d: string) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일`;
+
+/** 제목용 금액: 111500 → "11억1,500", 90000 → "9억", 9500 → "9,500만" */
+export function titlePrice(manwon: number): string {
+  const e = Math.floor(manwon / 10000);
+  const r = manwon % 10000;
+  if (e === 0) return `${r.toLocaleString()}만`;
+  return r === 0 ? `${e}억` : `${e}억${r.toLocaleString()}`;
+}
+
+/** 표 안 짧은 금액: "11.15억", "9,500만" */
+function eok(manwon: number): string {
+  if (manwon < 10000) return `${manwon.toLocaleString()}만`;
+  return `${Math.round((manwon / 10000) * 100) / 100}억`;
+}
+
+/** 제목 앞 지역: "해운대구"→"해운대", "남구"→"남구", 울산은 "울산 남구" */
+function regionShort(p: { group: Group; regionName: string }): string {
+  if (p.group === "울산") return `울산 ${p.regionName}`;
+  const n = p.regionName;
+  return n.length >= 3 && /[구군]$/.test(n) ? n.slice(0, -1) : n;
+}
+
+const areaWord = (a: number) => (isGukpyeong(a) ? "국평" : `${Math.floor(a)}㎡`);
+
+function link(code: string, complex: string, size = 15): string {
+  const url = trackedUrl(complexHref(code, complex), "cafe");
+  return `<a href='${esc(url)}' target='_blank' style='color:#144951;font-weight:bold;font-size:${size}px;text-decoration:underline;'>${esc(aptLabel(complex))}</a>`;
+}
+
+const C = { deep: "#144951", teal: "#1f6f78", red: "#c23b30", muted: "#5b6b66", line: "#d7dfdc", a: "#f2f8f7", b: "#fbf6ef", head: "#e3efed" };
+
+type CardItem = {
+  regionCode: string;
+  regionName: string;
+  group: Group;
+  dong: string;
+  complex: string;
+  areaM2: number;
+  floor: number;
+  dealDate: string;
+  priceManwon: number;
+  isDirect?: boolean;
+  gainManwon?: number | null;
+};
+
+function cell(it: CardItem, i: number, rank: number | null, showGroup: boolean): string {
+  const bg = i % 2 === 0 ? C.a : C.b;
+  const r = rank !== null ? `<b style='color:${C.teal};'>${rank}.</b> ` : "";
+  const loc = `${showGroup ? it.group + " " : ""}${it.regionName} ${it.dong}`;
+  const gain = it.gainManwon && it.gainManwon > 0 ? ` <b style='color:${C.red};font-size:13px;'>+${eok(it.gainManwon)}</b>` : "";
+  const direct = it.isDirect ? ` <span style='color:${C.muted};font-size:12px;'>(직거래)</span>` : "";
+  return `<td style='width:50%;padding:9px 10px;border:1px solid ${C.line};background:${bg};vertical-align:top;'>${r}${link(it.regionCode, it.complex)}${direct}<br><span style='font-size:13px;color:${C.muted};'>${esc(loc)}</span><br><span style='font-size:13px;color:${C.muted};'>${Math.floor(it.areaM2)}㎡ · ${it.floor}층 · ${md(it.dealDate)} 계약</span><br><b style='font-size:16px;color:#1b2430;'>${eok(it.priceManwon)}</b>${gain}</td>`;
+}
+
+/** 2열 카드 표 */
+function grid(items: CardItem[], opts: { ranked?: boolean; showGroup?: boolean; title?: string } = {}): string {
+  const rows: string[] = [];
+  if (opts.title) rows.push(`<tr><td colspan='2' style='padding:8px 10px;background:${C.head};border:1px solid ${C.line};font-weight:bold;color:${C.deep};'>${esc(opts.title)}</td></tr>`);
+  for (let i = 0; i < items.length; i += 2) {
+    const a = cell(items[i], i, opts.ranked ? i + 1 : null, !!opts.showGroup);
+    const b = items[i + 1] ? cell(items[i + 1], i + 1, opts.ranked ? i + 2 : null, !!opts.showGroup) : `<td style='width:50%;border:1px solid ${C.line};'></td>`;
+    rows.push(`<tr>${a}${b}</tr>`);
+  }
+  return `<table style='border-collapse:collapse;width:100%;max-width:720px;'>${rows.join("")}</table>`;
+}
+
+const h = (t: string) => `<p><br></p><p style='font-size:17px;'><b style='color:${C.deep};'>▶ ${esc(t)}</b></p>`;
+const p = (t: string) => `<p style='font-size:15px;'>${t}</p>`;
+
+const recordItem = (r: RecordHigh): CardItem => ({ ...r, gainManwon: r.gainManwon });
+
+const DISCLAIMER = "※ 신고일 기준이라 계약일과 차이가 있습니다. 취소된 거래는 제외했습니다. 신고가 = 같은 단지·같은 평형 최근 3년 최고가 경신. 자료: 국토교통부 실거래가 공개시스템";
+const TAGS = "#부산아파트 #울산아파트 #부동산실거래가 #아파트신고가 #부산아파트시세";
+
+function byRegionCounts(deals: DailyDeal[], group: Group): { name: string; count: number }[] {
+  const m = new Map<string, number>();
+  for (const d of deals) if (d.group === group) m.set(d.regionName, (m.get(d.regionName) ?? 0) + 1);
+  return Array.from(m.entries())
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count);
+}
+
+export type CafePost = { kind: "list" | "highlight"; subject: string; html: string; cards: { label: string; payload: CardPayload }[] };
+
+// ── ① 전체 목록 글 ──────────────────────────────────────────
+export function buildListPost(brief: DailyBrief, records: RecordHigh[]): CafePost {
+  const dateLabel = koDate(brief.date);
+  const picks = rankPicks(brief, records);
+  const names = picks.slice(0, 2).map((x) => aptLabel(x.complex));
+  const total = brief.deals.length;
+  const busanN = brief.deals.filter((d) => d.group === "부산").length;
+  const ulsanN = total - busanN;
+  const subject = `부산·울산 아파트 매매 시세, ${names.join("·")} 외 실거래가 ${total}건 (${dateLabel})`;
+
+  const parts: string[] = [
+    p(`<b>${dateLabel}</b> 국토교통부에 새로 신고된 부산·울산 아파트 매매 <b>${total}건</b>(부산 ${busanN}건 · 울산 ${ulsanN}건) 전체입니다.${records.length ? ` 이 중 신고가는 <b style='color:${C.red};'>${records.length}건</b>입니다.` : ""}`),
+    p(`구·군별, 동별로 정리했고 <b>단지 이름을 누르면</b> 그 단지의 거래 이력과 가격 그래프를 볼 수 있어요.`),
+  ];
+
+  if (records.length) {
+    parts.push(h(`오늘 신고가 (전체 ${records.length}건)`));
+    parts.push(grid([...records].sort((a, b) => b.priceManwon - a.priceManwon).map(recordItem), { ranked: true, showGroup: true }));
+  }
+
+  for (const group of ["부산", "울산"] as Group[]) {
+    const list = brief.deals.filter((d) => d.group === group);
+    if (!list.length) continue;
+    const recSet = new Set(records.map((r) => recKey(r.regionCode, r.complex, r.areaM2, r.floor, r.priceManwon)));
+    parts.push(h(`${group} 전체 매매 (${list.length}건, 구·군별)`));
+    for (const { name } of byRegionCounts(list, group)) {
+      const inGu = list
+        .filter((d) => d.regionName === name)
+        .sort((a, b) => (a.dong === b.dong ? b.priceManwon - a.priceManwon : a.dong < b.dong ? -1 : 1))
+        .map((d): CardItem => {
+          const r = recSet.has(recKey(d.regionCode, d.complex, d.areaM2, d.floor, d.priceManwon))
+            ? records.find((x) => recKey(x.regionCode, x.complex, x.areaM2, x.floor, x.priceManwon) === recKey(d.regionCode, d.complex, d.areaM2, d.floor, d.priceManwon))
+            : undefined;
+          return { ...d, gainManwon: r?.gainManwon ?? null };
+        });
+      parts.push(`<p><br></p>` + grid(inGu, { title: `${name} (${inGu.length}건)` }));
+    }
+  }
+
+  parts.push(`<p><br></p>`, `<p style='font-size:13px;color:${C.muted};'>${esc(DISCLAIMER)}</p>`, p(TAGS));
+  return { kind: "list", subject, html: parts.join(""), cards: [] };
+}
+
+// ── ② 하이라이트 글 ─────────────────────────────────────────
+function headline(x: Pick): string {
+  return `${aptLabel(x.complex)} ${areaWord(x.areaM2)} ${titlePrice(x.priceManwon)}`;
+}
+
+function topN<T extends { regionCode: string; complex: string }>(arr: T[], n: number): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const x of arr) {
+    const k = `${x.regionCode}|${x.complex}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(x);
+    if (out.length >= n) break;
+  }
+  return out;
+}
+
+/** 단지 하나에 대한 해설 문단 + 카드 이미지 자료 */
+async function commentary(x: Pick): Promise<{ text: string; card: CardPayload | null }> {
+  const sentences: string[] = [];
+  const loc = `${x.group} ${x.regionName} ${x.dong}`;
+  sentences.push(
+    `<b>${link(x.regionCode, x.complex, 16)}</b>(${esc(loc)}) 전용 ${Math.floor(x.areaM2)}㎡ ${x.floor}층이 <b>${fmtManwon(x.priceManwon)}</b>에 거래됐습니다(${mdKo(x.dealDate)} 계약).`
+  );
+  if (x.record && x.record.gainManwon > 0) {
+    const when = x.record.prevDealDate ? `(${x.record.prevDealDate.slice(2, 4)}년 ${Number(x.record.prevDealDate.slice(5, 7))}월)` : "";
+    sentences.push(`같은 평형 이전 최고가 ${fmtManwon(x.record.prevPriceManwon)}${when}보다 <b style='color:${C.red};'>${fmtManwon(x.record.gainManwon)}</b> 높은 신고가입니다.`);
+  }
+  let card: CardPayload | null = null;
+  try {
+    const trend = await loadComplexTrend({ code: x.regionCode, complex: x.complex, dealType: "sale", area: x.areaM2 });
+    const history = trend.history.filter((t) => !t.cancelDate);
+    card = buildCardPayload({ ...trend, history }, "sale");
+    // 오늘 거래를 뺀 바로 앞 거래
+    const ymd = Number(x.dealDate.replace(/-/g, ""));
+    const prev = history.find((t) => t.ymd <= ymd && !(t.ymd === ymd && t.priceManwon === x.priceManwon && t.floor === x.floor));
+    if (prev) {
+      const diff = x.priceManwon - prev.priceManwon;
+      const dir = diff > 0 ? `${fmtManwon(diff)} 올랐습니다` : diff < 0 ? `${fmtManwon(-diff)} 내렸습니다` : "같은 값입니다";
+      sentences.push(`직전 거래(${prev.dateLabel}, ${prev.floor}층 ${fmtManwon(prev.priceManwon)})보다 ${dir}.`);
+    }
+    const high = history.length ? history.reduce((m, c) => (c.priceManwon > m.priceManwon ? c : m)) : null;
+    if (!x.record && high && high.priceManwon > x.priceManwon) {
+      sentences.push(`최근 3년 최고가 ${fmtManwon(high.priceManwon)}(${high.dateLabel})의 ${Math.round((x.priceManwon / high.priceManwon) * 100)}% 수준입니다.`);
+    }
+    const j = trend.stats.latestJeonse;
+    if (j && j.priceManwon > 0) {
+      const gap = x.priceManwon - j.priceManwon;
+      sentences.push(`최근 전세는 ${fmtManwon(j.priceManwon)}(${j.dateLabel})로, 매매와의 차이는 약 ${fmtManwon(gap)}입니다.`);
+    }
+  } catch (e) {
+    console.error("[cafe] 단지 자료 조회 실패", x.complex, e);
+  }
+  return { text: p(sentences.join(" ")), card };
+}
+
+export async function buildHighlightPost(brief: DailyBrief, records: RecordHigh[]): Promise<CafePost> {
+  const dateLabel = koDate(brief.date);
+  const picks = rankPicks(brief, records);
+  const hero = picks[0];
+  if (!hero) throw new Error("그날 매매 거래가 없습니다.");
+
+  // 이미지를 붙일 단지: 주인공 + 다른 인기 단지 최대 2곳 (부산·울산 매매 TOP10·신고가 안에서)
+  const busanTop = topN(brief.deals.filter((d) => d.group === "부산"), 10);
+  const ulsanTop = topN(brief.deals.filter((d) => d.group === "울산"), 10);
+  const recTop = topN([...records].sort((a, b) => b.priceManwon - a.priceManwon), 10);
+  const inTables = new Set([...busanTop, ...ulsanTop, ...recTop].map((d) => `${d.regionCode}|${d.complex}`));
+  const featured: Pick[] = [hero];
+  for (const x of picks.slice(1)) {
+    if (featured.length >= 3) break;
+    if (popularity(x.complex) > 0 && inTables.has(`${x.regionCode}|${x.complex}`) && !x.isDirect) featured.push(x);
+  }
+
+  // 제목: "해운대 더샵센텀파크1차 국평 11억1,500 실거래" (+ 두 번째 단지)
+  const tag = (x: Pick) => (x.record ? "신고가" : "실거래");
+  let subject = `${regionShort(hero)} ${headline(hero)} ${tag(hero)}`;
+  const second = featured[1];
+  if (second) {
+    const s2 =
+      tag(hero) === tag(second)
+        ? `${regionShort(hero)} ${headline(hero)}, ${second.group === "울산" ? "울산 " : ""}${headline(second)} ${tag(second)}`
+        : `${subject}, ${second.group === "울산" ? "울산 " : ""}${headline(second)} ${tag(second)}`;
+    if (s2.length <= 55) subject = s2;
+  }
+
+  const total = brief.deals.length;
+  const busanN = brief.deals.filter((d) => d.group === "부산").length;
+  const parts: string[] = [
+    p(`${dateLabel} 국토교통부에 신고된 부산·울산 아파트 매매는 <b>${total}건</b>(부산 ${busanN} · 울산 ${total - busanN})${records.length ? `, 그중 신고가는 <b style='color:${C.red};'>${records.length}건</b>` : ""}입니다.`),
+    p(`아래에서 따로 정리한 단지는 <b>${esc(featured.map((f) => aptLabel(f.complex)).join(", "))}</b>입니다. 위 그래프는 각 단지의 최근 12개월 가격 흐름과 직전 거래·3년 최고/최저·전세 비교예요.`),
+  ];
+
+  const cards: CafePost["cards"] = [];
+  for (const f of featured) {
+    const c = await commentary(f);
+    parts.push(`<p><br></p>`, c.text);
+    if (c.card) cards.push({ label: aptLabel(f.complex), payload: c.card });
+  }
+
+  if (recTop.length) {
+    parts.push(h(`오늘 신고가 TOP${recTop.length} (전체 ${records.length}건)`), grid(recTop.map(recordItem), { ranked: true, showGroup: true }));
+  }
+  const recSet = new Map(records.map((r) => [recKey(r.regionCode, r.complex, r.areaM2, r.floor, r.priceManwon), r]));
+  const withGain = (d: DailyDeal): CardItem => ({ ...d, gainManwon: recSet.get(recKey(d.regionCode, d.complex, d.areaM2, d.floor, d.priceManwon))?.gainManwon ?? null });
+  if (busanTop.length) parts.push(h(`부산 (매매 TOP${busanTop.length})`), grid(busanTop.map(withGain), { ranked: true }));
+  if (ulsanTop.length) parts.push(h(`울산 (매매 TOP${ulsanTop.length})`), grid(ulsanTop.map(withGain), { ranked: true }));
+
+  const counts = (g: Group) =>
+    byRegionCounts(brief.deals, g)
+      .map((r) => `${r.name} ${r.count}`)
+      .join(" · ");
+  parts.push(h("구·군별 신고 건수"), p(`부산: ${esc(counts("부산"))}`), p(`울산: ${esc(counts("울산"))}`));
+  parts.push(`<p><br></p>`, `<p style='font-size:13px;color:${C.muted};'>${esc(DISCLAIMER)}</p>`, p(TAGS));
+
+  return { kind: "highlight", subject, html: parts.join(""), cards };
+}

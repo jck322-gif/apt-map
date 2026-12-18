@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { fmtManwon, areaDetail, typeLabel, pickJosa, aptLabel, floorPlanSearchUrl } from "@/lib/format";
-import { complexHref, complexAreaHref, type ComplexTrend, type ComplexListRow } from "@/lib/complex";
+import { complexHref, complexAreaHref, dongHref, type ComplexTrend, type ComplexListRow } from "@/lib/complex";
 import FavoriteButton from "@/components/FavoriteButton";
 import InteriorLinks from "@/components/InteriorLinks";
 import ComplexChartButton from "@/components/ComplexChartButton";
@@ -361,6 +361,28 @@ export default function ComplexDetail({
           ))}
         </section>
       )}
+
+      {/* 다음에 볼 것 — 한 페이지만 보고 나가는 방문자가 많아(이탈률 90%대) 바로 이어 볼 곳을 눈에 띄게 둡니다. */}
+      <nav className="next-steps" aria-label="이어서 보기">
+        {data.dong && (
+          <Link href={dongHref(data.code, data.dong)} className="next-step">
+            <b>📊 {data.dong} 아파트 가격 순위</b>
+            <span>같은 동 단지들 평당가·최고가 비교</span>
+          </Link>
+        )}
+        <a href="#price-alert" className="next-step">
+          <b>🔔 이 단지 가격 알림</b>
+          <span>원하는 가격에 거래되면 메일로</span>
+        </a>
+        <Link href={`/compare`} className="next-step">
+          <b>⚖️ 다른 단지와 비교</b>
+          <span>시세 그래프를 겹쳐 보기</span>
+        </Link>
+        <Link href="/daily" className="next-step">
+          <b>📰 오늘의 실거래·신고가</b>
+          <span>부산·울산 새로 신고된 거래</span>
+        </Link>
+      </nav>
 
       <AdSlot name="complexMid" />
 

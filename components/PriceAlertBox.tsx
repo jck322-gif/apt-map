@@ -137,7 +137,7 @@ export default function PriceAlertBox({
   const hint = latestPrice ? Math.floor(latestPrice / 1000) / 10 : null;
 
   return (
-    <section className="price-alert">
+    <section className="price-alert" id="price-alert">
       <h2 className="price-alert-h">🎯 가격 알림</h2>
       {saved && (
         <p className="price-alert-saved">
