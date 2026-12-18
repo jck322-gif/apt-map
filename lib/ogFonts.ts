@@ -47,3 +47,17 @@ export async function loadKoreanFonts(text: string, weights: (400 | 700 | 800)[]
   );
   return loaded.filter((f): f is OgFont => f !== null);
 }
+
+/** 단지 카드 제목용 명조체(Noto Serif KR 700) — 팝업 카드 이미지와 같은 글꼴. 실패하면 null. */
+export async function loadKoreanSerif(text: string): Promise<OgFont | null> {
+  const chars = Array.from(new Set(text)).join("");
+  const dir = process.env.OG_FONT_DIR;
+  try {
+    const data = dir
+      ? ((await readFile(`${dir}/NotoSerifKR-700.ttf`)).buffer as ArrayBuffer)
+      : await loadGoogleFont("Noto Serif KR", 700, chars);
+    return { name: "Noto Serif KR", data, weight: 700, style: "normal" };
+  } catch {
+    return null;
+  }
+}
