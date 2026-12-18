@@ -62,16 +62,28 @@ async function handle(request: Request) {
     for (const c of post.cards) {
       try {
         const b64 = Buffer.from(await dealCardPng(c.payload)).toString("base64");
-        parts.push(`<p><b>[첨부 이미지] ${c.label}</b></p><img alt="" style="max-width:100%;border:1px solid #ddd" src="data:image/png;base64,${b64}">`);
+        parts.push(`<p><img alt="${c.label}" style="max-width:100%" src="data:image/png;base64,${b64}"></p>`);
       } catch (e) {
         parts.push(`<p style="color:#c00"><b>[첨부 이미지 실패] ${c.label}</b> ${e instanceof Error ? e.message : String(e)}</p>`);
       }
     }
-    const imgHtml = parts.join("");
-    const html = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>카페 글 미리보기</title>
-<body style="font-family:sans-serif;max-width:760px;margin:0 auto;padding:16px;line-height:1.6">
-<p style="color:#888">미리보기 · ${date} · ${kind} · 올릴 곳 clubid ${cafeTarget().clubId} / menuid ${cafeTarget().menuId} · 본문 ${cafeSafeHtml(post.html).length.toLocaleString()}자</p>
-<h2>${post.subject}</h2>${imgHtml}<hr>${post.html}</body>`;
+    // 이미지 사이 한 줄 (마지막 이미지 아래 한 줄은 본문 첫 줄이 넣습니다)
+    const imgHtml = parts.join("<p>&nbsp;</p>");
+    // 카페 글 화면과 비슷하게: 카페 본문 폭(860px)·기본 글꼴 13px·문단 여백 없음, 첨부 이미지는 본문 맨 위.
+    // 이 화면은 비밀값을 아는 운영자만 열 수 있고, 카페에는 아무것도 올라가지 않습니다.
+    const other = kind === "list" ? "highlight" : "list";
+    const html = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>카페 글 미리보기</title>
+<style>body{margin:0;background:#f5f6f8;font-family:'Nanum Gothic','Malgun Gothic','Apple SD Gothic Neo',sans-serif;color:#000}
+.bar{background:#fff8e1;border-bottom:1px solid #f0e0a0;padding:10px 16px;font-size:13px;color:#7a5b00}
+.bar a{color:#7a5b00;font-weight:bold}
+.wrap{max-width:860px;margin:16px auto;background:#fff;padding:28px 30px 40px;border:1px solid #e5e5e5}
+.board{color:#03c75a;font-size:13px}
+h2{font-size:22px;font-weight:normal;line-height:1.5;margin:8px 0 14px}
+.meta{color:#979797;font-size:12px;padding-bottom:18px;border-bottom:1px solid #ebebeb;margin-bottom:28px}
+.body{font-size:13px;line-height:1.8}.body p{margin:0}</style>
+<div class="bar">🔒 미리보기 — 카페에 올라가지 않습니다 · ${date} 신고분 · 본문 ${cafeSafeHtml(post.html).length.toLocaleString()}자 · <a href="?kind=${other}&dry=1&date=${date}&secret=${encodeURIComponent(searchParams.get("secret") ?? "")}">${other === "list" ? "전체 목록 글" : "하이라이트 글"} 보기 →</a></div>
+<div class="wrap"><div class="board">통합 자유게시판(정치X) ›</div><h2>${post.subject}</h2><div class="meta">부울아파트 · ${date.replace(/-/g, ".")}. 06:${kind === "list" ? "40" : "50"}</div>
+<div class="body">${imgHtml}${post.html}</div></div>`;
     return new NextResponse(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
   }
 

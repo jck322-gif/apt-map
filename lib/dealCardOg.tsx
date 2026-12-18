@@ -6,11 +6,15 @@ import { loadKoreanFonts, loadKoreanSerif } from "@/lib/ogFonts";
  * 단지 카드 이미지를 서버에서 PNG로 만듭니다 (카페 자동 글에 첨부).
  *
  * 팝업의 "카드 이미지" 버튼(lib/dealCard.ts, 브라우저 캔버스)과 같은 모양이 나오도록
- * 같은 좌표·글자 크기·글꼴(단지명 명조체)을 satori로 옮겼습니다. 해상도도 같은 2배(1760px 폭)입니다.
+ * 같은 좌표·글자 크기·글꼴(단지명 명조체)을 satori로 옮겼습니다. 크기만 아래 S 배율로 줄였습니다.
  * 자료는 lib/cardPayload.ts 의 buildCardPayload 로 만들어 두 그림의 숫자가 같습니다.
  */
 
-const S = 2; // 캔버스 카드와 같은 2배 해상도
+/**
+ * 배율. 카페에서는 첨부 이미지가 원래 크기대로(본문 폭까지) 나오기 때문에, 2배(1760px)로 만들면
+ * 글에 비해 그림이 너무 커 보입니다. 운영자가 올리던 글처럼 본문의 2/3쯤(660px) 되게 0.75배로 만듭니다.
+ */
+const S = 0.75;
 const W = 880;
 const HEAD_H = 104;
 const MID_TOP = HEAD_H + 26;
@@ -206,7 +210,7 @@ function Card({ p }: { p: CardPayload }) {
       })}
 
       {/* 꼬리말 */}
-      <div style={{ ...abs(H - 40, PAD), fontSize: 12.5 * S, color: C.muted }}>
+      <div style={{ ...abs(H - 40, PAD), fontSize: Math.max(12.5 * S, 10.5), color: C.muted }}>
         국토교통부 실거래가 공개시스템 자료 · 계약 후 30일 이내 신고분이라 최근 거래는 이후에도 추가될 수 있습니다.
       </div>
 
