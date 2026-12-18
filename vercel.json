@@ -22,6 +22,10 @@
     {
       "path": "/api/cafe-post?kind=highlight",
       "schedule": "50 21 * * *"
+    },
+    {
+      "path": "/api/cafe-post?kind=weekly",
+      "schedule": "0 22 * * 6"
     }
   ]
 }
