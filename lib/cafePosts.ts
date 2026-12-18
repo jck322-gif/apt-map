@@ -148,12 +148,28 @@ function regionShort(p: { group: Group; regionName: string }): string {
 
 const areaWord = (a: number) => (isGukpyeong(a) ? "국평" : `${Math.floor(a)}㎡`);
 
-function link(code: string, complex: string, size = 15): string {
+/*
+ * 글 모양은 운영자가 직접 올리던 글과 같게 맞춥니다:
+ *  - 본문 글자는 카페 기본 글꼴·크기 그대로 (글꼴·크기를 따로 지정하지 않음)
+ *  - 단지 이름은 카페 기본 파란 링크 + 밑줄
+ *  - 카드 표: 연한 살구색(#fdf1ea)·흰색 줄이 번갈아, 옅은 회색 테두리(#ececec), 순위는 회색 "1."
+ *  - 금액은 "11억 3,000", 오른 금액은 빨간 "+9,300"
+ *  - 문단 사이에 빈 줄을 넣어 읽기 쉽게
+ */
+function link(code: string, complex: string): string {
   const url = trackedUrl(complexHref(code, complex), "cafe");
-  return `<a href='${esc(url)}' target='_blank' style='color:#144951;font-weight:bold;font-size:${size}px;text-decoration:underline;'>${esc(aptLabel(complex))}</a>`;
+  return `<a href='${esc(url)}' target='_blank' style='text-decoration:underline;'>${esc(aptLabel(complex))}</a>`;
 }
 
-const C = { deep: "#144951", teal: "#1f6f78", red: "#c23b30", muted: "#5b6b66", line: "#d7dfdc", a: "#f2f8f7", b: "#fbf6ef", head: "#e3efed" };
+const C = { red: "#e0393e", muted: "#888888", ink: "#222222", line: "#ececec", peach: "#fdf1ea", white: "#ffffff" };
+
+/** 카드 금액: 113000 → "11억 3,000", 60000 → "6억", 9500 → "9,500" */
+function cardPrice(manwon: number): string {
+  const e = Math.floor(manwon / 10000);
+  const r = manwon % 10000;
+  if (e === 0) return r.toLocaleString();
+  return r === 0 ? `${e}억` : `${e}억 ${r.toLocaleString()}`;
+}
 
 type CardItem = {
   regionCode: string;
@@ -169,29 +185,39 @@ type CardItem = {
   gainManwon?: number | null;
 };
 
-function cell(it: CardItem, i: number, rank: number | null, showGroup: boolean): string {
-  const bg = i % 2 === 0 ? C.a : C.b;
-  const r = rank !== null ? `<b style='color:${C.teal};'>${rank}.</b> ` : "";
+function cell(it: CardItem, row: number, rank: number | null, showGroup: boolean): string {
+  const bg = row % 2 === 0 ? C.peach : C.white;
+  const r = rank !== null ? `<span style='color:${C.muted};'>${rank}.</span> ` : "";
   const loc = `${showGroup ? it.group + " " : ""}${it.regionName} ${it.dong}`;
-  const gain = it.gainManwon && it.gainManwon > 0 ? ` <b style='color:${C.red};font-size:13px;'>+${eok(it.gainManwon)}</b>` : "";
-  const direct = it.isDirect ? ` <span style='color:${C.muted};font-size:12px;'>(직거래)</span>` : "";
-  return `<td style='width:50%;padding:9px 10px;border:1px solid ${C.line};background:${bg};vertical-align:top;'>${r}${link(it.regionCode, it.complex)}${direct}<br><span style='font-size:13px;color:${C.muted};'>${esc(loc)}</span><br><span style='font-size:13px;color:${C.muted};'>${Math.floor(it.areaM2)}㎡ · ${it.floor}층 · ${md(it.dealDate)} 계약</span><br><b style='font-size:16px;color:#1b2430;'>${eok(it.priceManwon)}</b>${gain}</td>`;
+  const gain = it.gainManwon && it.gainManwon > 0 ? ` <span style='color:${C.red};font-size:12px;'>+${cardPrice(it.gainManwon)}</span>` : "";
+  const direct = it.isDirect ? ` <span style='color:${C.muted};font-size:11px;'>(직거래)</span>` : "";
+  return `<td style='width:50%;padding:8px 10px;border:1px solid ${C.line};background:${bg};vertical-align:top;'>${r}${link(it.regionCode, it.complex)}${direct}<br><span style='font-size:11px;color:${C.muted};'>${esc(loc)}</span><br><span style='font-size:11px;color:${C.muted};'>${Math.floor(it.areaM2)}㎡ · ${it.floor}층 · ${md(it.dealDate)}</span><br><b style='color:${C.ink};'>${cardPrice(it.priceManwon)}</b>${gain}</td>`;
 }
 
 /** 2열 카드 표 */
 function grid(items: CardItem[], opts: { ranked?: boolean; showGroup?: boolean; title?: string } = {}): string {
   const rows: string[] = [];
-  if (opts.title) rows.push(`<tr><td colspan='2' style='padding:8px 10px;background:${C.head};border:1px solid ${C.line};font-weight:bold;color:${C.deep};'>${esc(opts.title)}</td></tr>`);
+  if (opts.title) rows.push(`<tr><td colspan='2' style='padding:8px 10px;border:1px solid ${C.line};background:#f7f7f7;'><b>${esc(opts.title)}</b></td></tr>`);
   for (let i = 0; i < items.length; i += 2) {
-    const a = cell(items[i], i, opts.ranked ? i + 1 : null, !!opts.showGroup);
-    const b = items[i + 1] ? cell(items[i + 1], i + 1, opts.ranked ? i + 2 : null, !!opts.showGroup) : `<td style='width:50%;border:1px solid ${C.line};'></td>`;
+    const row = i / 2;
+    const a = cell(items[i], row, opts.ranked ? i + 1 : null, !!opts.showGroup);
+    const b = items[i + 1]
+      ? cell(items[i + 1], row, opts.ranked ? i + 2 : null, !!opts.showGroup)
+      : `<td style='width:50%;border:1px solid ${C.line};background:${row % 2 === 0 ? C.peach : C.white};'></td>`;
     rows.push(`<tr>${a}${b}</tr>`);
   }
-  return `<table style='border-collapse:collapse;width:100%;max-width:720px;'>${rows.join("")}</table>`;
+  return `<table style='border-collapse:collapse;width:100%;max-width:480px;'>${rows.join("")}</table>`;
 }
 
-const h = (t: string) => `<p><br></p><p style='font-size:17px;'><b style='color:${C.deep};'>▶ ${esc(t)}</b></p>`;
-const p = (t: string) => `<p style='font-size:15px;'>${t}</p>`;
+const BR = "<p><br></p>";
+const h = (t: string) => `${BR}${BR}<p><b>▶ ${esc(t)}</b></p>${BR}`;
+const p = (t: string) => `<p>${t}</p>`;
+
+/** 신고가 한 줄 정리: "부산 수영구 남천동 남천자이 60㎡ 11억3,000 (12층, 11/25 계약 / 종전 최고 10억3,700만원·26년 9월, +9,300만원)" */
+function recordLine(r: RecordHigh): string {
+  const when = r.prevDealDate ? `·${r.prevDealDate.slice(2, 4)}년 ${Number(r.prevDealDate.slice(5, 7))}월` : "";
+  return `${esc(`${r.group} ${r.regionName} ${r.dong} ${aptLabel(r.complex)}`)} ${Math.floor(r.areaM2)}㎡ ${titlePrice(r.priceManwon)} (${r.floor}층, ${md(r.dealDate)} 계약 / 종전 최고 ${fmtManwon(r.prevPriceManwon)}${when}, +${fmtManwon(r.gainManwon)})`;
+}
 
 const recordItem = (r: RecordHigh): CardItem => ({ ...r, gainManwon: r.gainManwon });
 
@@ -221,8 +247,10 @@ export function buildListPost(brief: DailyBrief, records: RecordHigh[]): CafePos
   const subject = packTitle(head, titleOrder([], picks), "", 95, ", ", "신고가");
 
   const parts: string[] = [
-    p(`<b>${dateLabel}</b> 국토교통부에 새로 신고된 부산·울산 아파트 매매 <b>${total}건</b>(부산 ${busanN}건 · 울산 ${ulsanN}건) 전체입니다.${records.length ? ` 이 중 신고가는 <b style='color:${C.red};'>${records.length}건</b>입니다.` : ""}`),
-    p(`구·군별, 동별로 정리했고 <b>단지 이름을 누르면</b> 그 단지의 거래 이력과 가격 그래프를 볼 수 있어요.`),
+    p(`${dateLabel} 국토교통부에 새로 신고된 부산·울산 아파트 매매 <b>${total}건</b>(부산 ${busanN}건 · 울산 ${ulsanN}건) 전체입니다.`),
+    records.length ? p(`이 중 신고가는 <b style='color:${C.red};'>${records.length}건</b>입니다.`) : "",
+    BR,
+    p(`구·군별, 동별로 정리했습니다. 단지 이름을 누르면 그 단지의 거래 이력과 가격 그래프를 볼 수 있어요.`),
   ];
 
   if (records.length) {
@@ -245,11 +273,11 @@ export function buildListPost(brief: DailyBrief, records: RecordHigh[]): CafePos
             : undefined;
           return { ...d, gainManwon: r?.gainManwon ?? null };
         });
-      parts.push(`<p><br></p>` + grid(inGu, { title: `${name} (${inGu.length}건)` }));
+      parts.push(BR + grid(inGu, { title: `${name} (${inGu.length}건)` }));
     }
   }
 
-  parts.push(`<p><br></p>`, `<p style='font-size:13px;color:${C.muted};'>${esc(DISCLAIMER)}</p>`, p(TAGS));
+  parts.push(BR, BR, `<p style='color:${C.muted};'>${esc(DISCLAIMER)}</p>`, BR, p(TAGS));
   return { kind: "list", subject, html: parts.join(""), cards: [] };
 }
 
@@ -312,7 +340,7 @@ async function commentary(x: Pick): Promise<{ text: string; card: CardPayload | 
   const facts: Facts = { prevDiff: null, highPct: null };
   const loc = `${x.group} ${x.regionName} ${x.dong}`;
   sentences.push(
-    `<b>${link(x.regionCode, x.complex, 16)}</b>(${esc(loc)}) 전용 ${Math.floor(x.areaM2)}㎡ ${x.floor}층이 <b>${fmtManwon(x.priceManwon)}</b>에 거래됐습니다(${mdKo(x.dealDate)} 계약).`
+    `<b>${link(x.regionCode, x.complex)}</b>(${esc(loc)}) 전용 ${Math.floor(x.areaM2)}㎡ ${x.floor}층이 <b>${fmtManwon(x.priceManwon)}</b>에 거래됐습니다(${mdKo(x.dealDate)} 계약).`
   );
   if (x.record && x.record.gainManwon > 0) {
     const when = x.record.prevDealDate ? `(${x.record.prevDealDate.slice(2, 4)}년 ${Number(x.record.prevDealDate.slice(5, 7))}월)` : "";
@@ -345,7 +373,8 @@ async function commentary(x: Pick): Promise<{ text: string; card: CardPayload | 
   } catch (e) {
     console.error("[cafe] 단지 자료 조회 실패", x.complex, e);
   }
-  return { text: p(sentences.join(" ")), card, facts };
+  // 한 문장씩 줄을 나눠 읽기 쉽게
+  return { text: sentences.map(p).join(""), card, facts };
 }
 
 export async function buildHighlightPost(brief: DailyBrief, records: RecordHigh[]): Promise<CafePost> {
@@ -368,8 +397,11 @@ export async function buildHighlightPost(brief: DailyBrief, records: RecordHigh[
   const total = brief.deals.length;
   const busanN = brief.deals.filter((d) => d.group === "부산").length;
   const parts: string[] = [
-    p(`${dateLabel} 국토교통부에 신고된 부산·울산 아파트 매매는 <b>${total}건</b>(부산 ${busanN} · 울산 ${total - busanN})${records.length ? `, 그중 신고가는 <b style='color:${C.red};'>${records.length}건</b>` : ""}입니다.`),
-    p(`아래에서 따로 정리한 단지는 <b>${esc(featured.map((f) => aptLabel(f.complex)).join(", "))}</b>입니다. 위 그래프는 각 단지의 최근 12개월 가격 흐름과 직전 거래·3년 최고/최저·전세 비교예요.`),
+    p(`${dateLabel} 국토교통부에 신고된 부산·울산 아파트 매매는 <b>${total}건</b>(부산 ${busanN} · 울산 ${total - busanN})입니다.`),
+    records.length ? p(`그중 신고가는 <b style='color:${C.red};'>${records.length}건</b>입니다.`) : "",
+    BR,
+    p(`오늘 따로 정리한 단지는 <b>${esc(featured.map((f) => aptLabel(f.complex)).join(", "))}</b>입니다.`),
+    p(`위 그래프는 각 단지의 최근 12개월 가격 흐름과 직전 거래·3년 최고/최저·전세 비교예요.`),
   ];
 
   const cards: CafePost["cards"] = [];
@@ -377,12 +409,14 @@ export async function buildHighlightPost(brief: DailyBrief, records: RecordHigh[
   for (const f of featured) {
     const c = await commentary(f);
     factsOf.set(f, c.facts);
-    parts.push(`<p><br></p>`, c.text);
+    parts.push(BR, BR, c.text);
     if (c.card) cards.push({ label: aptLabel(f.complex), payload: c.card });
   }
 
   if (recTop.length) {
     parts.push(h(`오늘 신고가 TOP${recTop.length} (전체 ${records.length}건)`), grid(recTop.map(recordItem), { ranked: true, showGroup: true }));
+    // 표 아래 한 줄 정리 (운영자가 쓰던 형식) — 검색에도 잡히게 글자로 한 번 더
+    parts.push(BR, ...[...records].sort((a, b) => b.priceManwon - a.priceManwon).map((r) => p(recordLine(r))));
   }
   const recSet = new Map(records.map((r) => [recKey(r.regionCode, r.complex, r.areaM2, r.floor, r.priceManwon), r]));
   const withGain = (d: DailyDeal): CardItem => ({ ...d, gainManwon: recSet.get(recKey(d.regionCode, d.complex, d.areaM2, d.floor, d.priceManwon))?.gainManwon ?? null });
@@ -394,7 +428,7 @@ export async function buildHighlightPost(brief: DailyBrief, records: RecordHigh[
       .map((r) => `${r.name} ${r.count}`)
       .join(" · ");
   parts.push(h("구·군별 신고 건수"), p(`부산: ${esc(counts("부산"))}`), p(`울산: ${esc(counts("울산"))}`));
-  parts.push(`<p><br></p>`, `<p style='font-size:13px;color:${C.muted};'>${esc(DISCLAIMER)}</p>`, p(TAGS));
+  parts.push(BR, BR, `<p style='color:${C.muted};'>${esc(DISCLAIMER)}</p>`, BR, p(TAGS));
 
   // 예) 남천자이 15.2억 신고가~!! 레이카운티 11.75억 더샵센텀파크1차 11.15억 … | 부산·울산 실거래가
   const subject = packTitle("", titleOrder(featured, picks), " | 부산·울산 실거래가", 95, " ", "신고가~!!");
