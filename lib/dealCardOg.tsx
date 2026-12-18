@@ -147,7 +147,7 @@ export function dealCardImage(p: CardPayload): ImageResponse | Promise<ImageResp
     return new ImageResponse(<Card p={p} />, {
       width: W,
       height: cardHeight(p.rows.length),
-      fonts: fonts.map((f) => ({ ...f, name: "NotoSansKR" })),
+      fonts: fonts.length ? fonts.map((f) => ({ ...f, name: "NotoSansKR" })) : undefined,
     });
   })();
 }

@@ -24,6 +24,16 @@ export const maxDuration = 60;
  * 같은 날 같은 종류 글은 cafe_post_log 로 한 번만 올라갑니다.
  */
 export async function GET(request: Request) {
+  try {
+    return await handle(request);
+  } catch (e) {
+    console.error("[cafe] 실패", e);
+    const msg = e instanceof Error ? `${e.message}\n${e.stack ?? ""}` : String(e);
+    return new NextResponse(`카페 글 만들기 실패\n\n${msg}`, { status: 500, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+  }
+}
+
+async function handle(request: Request) {
   const { searchParams } = new URL(request.url);
   const secret = process.env.CRON_SECRET;
   const fromCron = !!secret && request.headers.get("authorization") === `Bearer ${secret}`;
@@ -45,12 +55,16 @@ export async function GET(request: Request) {
   const post: CafePost = kind === "list" ? buildListPost(brief, records) : await buildHighlightPost(brief, records);
 
   if (dry) {
-    const imgs = post.cards
-      .map((c) => `<p><b>[첨부 이미지] ${c.label}</b></p><img alt="" style="max-width:100%;border:1px solid #ddd" src="data:image/png;base64,__IMG_${c.label}__">`)
-      .join("");
-    const bins = await Promise.all(post.cards.map(async (c) => ({ label: c.label, b64: Buffer.from(await dealCardPng(c.payload)).toString("base64") })));
-    let imgHtml = imgs;
-    for (const b of bins) imgHtml = imgHtml.replace(`__IMG_${b.label}__`, b.b64);
+    const parts: string[] = [];
+    for (const c of post.cards) {
+      try {
+        const b64 = Buffer.from(await dealCardPng(c.payload)).toString("base64");
+        parts.push(`<p><b>[첨부 이미지] ${c.label}</b></p><img alt="" style="max-width:100%;border:1px solid #ddd" src="data:image/png;base64,${b64}">`);
+      } catch (e) {
+        parts.push(`<p style="color:#c00"><b>[첨부 이미지 실패] ${c.label}</b> ${e instanceof Error ? e.message : String(e)}</p>`);
+      }
+    }
+    const imgHtml = parts.join("");
     const html = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>카페 글 미리보기</title>
 <body style="font-family:sans-serif;max-width:760px;margin:0 auto;padding:16px;line-height:1.6">
 <p style="color:#888">미리보기 · ${date} · ${kind} · 올릴 곳 clubid ${cafeTarget().clubId} / menuid ${cafeTarget().menuId} · 본문 ${cafeSafeHtml(post.html).length.toLocaleString()}자</p>
