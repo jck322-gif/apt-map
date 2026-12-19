@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { SITE_NAME, SITE_TAGLINE, CONTACT_EMAIL, OPERATOR_NAME, ABOUT_UPDATED } from "@/lib/site";
+import { SITE_NAME, SITE_TAGLINE, CONTACT_EMAIL, OPERATOR_NAME, ABOUT_UPDATED, SOCIAL_LINKS } from "@/lib/site";
 import { GUIDES } from "@/lib/guides";
 import { REPORTS } from "@/lib/reports";
 
@@ -49,6 +49,15 @@ export default function AboutPage() {
             연락처: <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
           </li>
           <li>문의·정정 요청: <Link href="/contact">문의 페이지</Link></li>
+          {SOCIAL_LINKS.map((l) => (
+            <li key={l.url}>
+              공식 {l.name}:{" "}
+              <a href={l.url} target="_blank" rel="me noopener">
+                {l.handle}
+              </a>{" "}
+              — 매일 실거래·신고가 순위 카드를 올리는 {SITE_NAME} 공식 계정입니다.
+            </li>
+          ))}
         </ul>
         <p>
           {SITE_NAME}는 부동산 중개업소가 아니며, 매물을 알선하거나 특정 지역·단지에 대한 투자를 권유하지 않습니다.

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Analytics } from "@vercel/analytics/react";
-import { SITE_NAME, SITE_TAGLINE, SITE_URL, ADSENSE_CLIENT, OG_IMAGE } from "@/lib/site";
+import { SITE_NAME, SITE_TAGLINE, SITE_URL, ADSENSE_CLIENT, OG_IMAGE, SOCIAL_LINKS, CONTACT_EMAIL } from "@/lib/site";
 import JsonLd from "@/components/JsonLd";
 import SiteFooter from "@/components/SiteFooter";
 import "./globals.css";
@@ -57,7 +57,13 @@ const SITE_JSON_LD = {
       // 검색 결과 옆에 뜨는 로고 — 구글은 112px 이상 PNG를 권장합니다 (public/logo-512.png).
       logo: `${SITE_URL}/logo-512.png`,
       // 같은 운영자의 공식 계정. 구글이 "부울아파트" 인스타와 이 사이트를 같은 곳으로 묶어 이해하게 합니다.
-      sameAs: ["https://www.instagram.com/buulapt"],
+      sameAs: SOCIAL_LINKS.map((l) => l.url),
+      email: CONTACT_EMAIL,
+      areaServed: [
+        { "@type": "City", name: "부산광역시" },
+        { "@type": "City", name: "울산광역시" },
+      ],
+      knowsAbout: ["부산 아파트 실거래가", "울산 아파트 실거래가", "아파트 신고가", "부동산 실거래 신고"],
     },
     {
       "@type": "WebSite",

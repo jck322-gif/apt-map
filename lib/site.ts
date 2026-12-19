@@ -23,6 +23,13 @@ export const PRIVACY_EFFECTIVE_DATE = "2026년 10월 14일";
 export const SITE_URL = "https://buulapt.com";
 
 /**
+ * 같은 운영자의 공식 SNS — 바닥글·소개 페이지에 보이는 링크로 걸고, 구조화 데이터(sameAs)에도 씁니다.
+ * 구글이 "부울아파트 인스타그램"과 이 사이트를 같은 곳으로 묶어 이해하게 하려는 것입니다.
+ * (구조화 데이터에만 있고 화면에 링크가 없으면 연결 신호가 약합니다.)
+ */
+export const SOCIAL_LINKS = [{ name: "인스타그램", handle: "@buulapt", url: "https://www.instagram.com/buulapt" }];
+
+/**
  * ★ 구글 애드센스 게시자 ID — 신청하면 받는 "ca-pub-0000000000000000" 형태의 값입니다.
  *
  * 이 값을 채워 넣으면 사이트 전체에 애드센스 심사용 스크립트가 자동으로 들어가고,

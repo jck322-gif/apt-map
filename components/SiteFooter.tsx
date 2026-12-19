@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { SITE_NAME, CONTACT_EMAIL } from "@/lib/site";
+import { SITE_NAME, CONTACT_EMAIL, SOCIAL_LINKS } from "@/lib/site";
 
 /**
  * 모든 페이지 맨 아래에 붙는 공통 바닥글 (app/layout.tsx에서 한 번만 넣습니다).
@@ -28,6 +28,15 @@ export default function SiteFooter() {
         <p>
           {SITE_NAME}는 개인이 운영하는 정보 사이트로 중개·투자 권유를 하지 않습니다. 문의{" "}
           <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
+          {SOCIAL_LINKS.map((l) => (
+            <span key={l.url}>
+              {" · "}공식 {l.name}{" "}
+              {/* rel="me": 이 계정이 사이트와 같은 운영자라는 표시 */}
+              <a href={l.url} target="_blank" rel="me noopener">
+                {l.handle}
+              </a>
+            </span>
+          ))}
         </p>
         <p className="site-footer-copy">© {new Date().getFullYear()} {SITE_NAME}</p>
       </div>
